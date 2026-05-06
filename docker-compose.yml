@@ -1,0 +1,48 @@
+services:
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    platform: linux/arm64
+    environment:
+      POSTGRES_USER: siem
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: siem_logs
+    volumes:
+      - timescale_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U siem -d siem_logs"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    platform: linux/arm64
+    environment:
+      DATABASE_URL: postgresql+asyncpg://siem:${DB_PASSWORD}@timescaledb:5432/siem_logs
+      API_KEY_SALT: ${API_KEY_SALT}
+    ports:
+      - "8000:8000"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    volumes:
+      - ./api:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    platform: linux/arm64
+    ports:
+      - "3000:80"
+    depends_on:
+      - api
+
+volumes:
+  timescale_data:
